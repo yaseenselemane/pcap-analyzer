@@ -1,5 +1,7 @@
 # PCAP analyzer
 
+[![tests](https://github.com/yaseenselemane/pcap-analyzer/actions/workflows/tests.yml/badge.svg)](https://github.com/yaseenselemane/pcap-analyzer/actions/workflows/tests.yml)
+
 A Python tool that reads a network capture from Wireshark or tcpdump (`.pcap` or `.pcapng`) and turns it into an interactive dashboard: what protocols were used, who talked to whom, which domains were looked up, and anything suspicious. Each finding is mapped to a MITRE ATT&CK technique.
 
 It uses only the Python standard library. The file formats and packet headers are parsed by hand with `struct`, with no Scapy and no installs.
