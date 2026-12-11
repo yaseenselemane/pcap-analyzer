@@ -1,0 +1,6 @@
+reports/
+__pycache__/
+.claude/
+*.pcap
+*.pcapng
+!samples/sample.pcap

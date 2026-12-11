@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCAP analyzer</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#191919;--muted:#5e6875;--line:#e3e8ee;--grid:#edf0f3;
+--sent:#257de0;--recv:#f47230;--HIGH:#dc3c3d;--MEDIUM:#f18a59;--focus:#257de0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:28px 20px 56px}
+h1{font-size:24px;margin:0}h2{font-size:17px;margin:30px 0 10px}
+.sub{color:var(--muted);margin:2px 0 18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.tile b{display:block;font-size:28px;line-height:1.15;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:13px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+.two h2{margin-top:0}
+.legend{display:flex;gap:18px;font-size:13px;color:var(--muted);margin-bottom:6px}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.chart{position:relative}.chart svg{display:block;width:100%;height:auto}
+.axis{font-size:11px;fill:var(--muted)}.lbl{font-size:12px;fill:var(--ink)}.val{font-size:12px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;
+box-shadow:0 4px 14px rgba(0,0,0,.12);padding:8px 10px;font-size:13px;display:none;white-space:nowrap;z-index:2}
+.tip .row{display:flex;align-items:center;gap:6px}.tip i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.tip strong{font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card);margin-bottom:12px}
+.seg button{border:0;background:none;padding:6px 12px;font:inherit;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.alerts{display:grid;gap:10px}
+.alert{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--sev);border-radius:10px;padding:12px 16px}
+.alert.HIGH{--sev:var(--HIGH)}.alert.MEDIUM{--sev:var(--MEDIUM)}
+.alert h3{margin:0;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sev{font-size:12px;font-weight:700;letter-spacing:.03em;display:inline-flex;align-items:center;gap:5px}
+.sev::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--sev)}
+.meta{color:var(--muted);font-size:13px;margin:2px 0 6px}
+.alert p{margin:0 0 6px}.alert a{color:#1a5fb4}
+.ev{font:13px/1.5 Consolas,monospace;background:#f7f9fb;border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin:0;white-space:pre-wrap;word-break:break-all}
+.empty{color:var(--muted);padding:14px}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+input[type=search]{border:1px solid var(--line);border-radius:8px;padding:7px 12px;font:inherit;min-width:260px;background:var(--card)}
+.scroll{overflow-x:auto;border-radius:10px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#eef2f6;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:4px;padding:0 6px;margin-left:6px;background:#eef2f6;color:var(--muted)}
+.tag.warn{background:#fde8e0;color:#9a3412}
+.mono{font-family:Consolas,monospace;font-size:13px}
+.count{color:var(--muted);font-size:13px;margin-top:8px}
+footer{color:var(--muted);font-size:13px;margin-top:28px}
+</style>
+</head>
+<body>
+<main>
+  <h1>PCAP analyzer</h1>
+  <p class="sub" id="sub"></p>
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Findings</h2>
+  <div class="seg" role="group" aria-label="Filter findings by severity" id="sevFilter">
+    <button aria-pressed="true" data-s="all">All</button><button aria-pressed="false" data-s="HIGH">High</button><button aria-pressed="false" data-s="MEDIUM">Medium</button>
+  </div>
+  <div class="alerts" id="alerts"></div>
+
+  <h2>Traffic over time</h2>
+  <div class="panel"><div class="chart" id="timeline"><div class="tip"></div></div>
+    <p class="count" id="tlNote"></p></div>
+
+  <div class="two" style="margin-top:30px">
+    <div class="panel"><h2>Protocols</h2><div class="chart" id="protos"><div class="tip"></div></div>
+      <p class="count">By packets. ⚠ means the protocol isn't encrypted, so anyone on the path can read it.</p></div>
+    <div class="panel"><h2>Top talkers</h2>
+      <div class="legend"><span><i class="key" style="background:var(--sent)"></i>Sent</span><span><i class="key" style="background:var(--recv)"></i>Received</span></div>
+      <div class="chart" id="talkers"><div class="tip"></div></div></div>
+  </div>
+
+  <h2>Conversations</h2>
+  <div class="toolbar"><input type="search" id="q" placeholder="Filter by IP, protocol or domain…" aria-label="Filter tables"><span class="count" id="qNote"></span></div>
+  <div class="scroll"><table><thead><tr><th>Host A</th><th>Host B</th><th>Protocols</th><th class="n">Packets</th><th class="n">Data</th><th>Time</th></tr></thead><tbody id="convs"></tbody></table></div>
+  <div class="count" id="convCount"></div>
+
+  <h2>DNS lookups</h2>
+  <div class="scroll"><table><thead><tr><th>Domain</th><th>Type</th><th class="n">Lookups</th><th>Asked by</th></tr></thead><tbody id="dns"></tbody></table></div>
+  <div class="count" id="dnsCount"></div>
+
+  <h2>Hosts</h2>
+  <div class="scroll"><table><thead><tr><th>IP address</th><th>MAC</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Packets</th><th class="n">Talked to</th></tr></thead><tbody id="hosts"></tbody></table></div>
+  <div class="count" id="hostCount"></div>
+
+  <footer>Read-only: built from a saved capture file. Findings are leads to check, not proof of an attack.</footer>
+</main>
+<script>
+const D = /*DATA*/null;
+const S = D.summary;
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const svg = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+const bytes = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
+const num = n => n.toLocaleString();
+const time = t => new Date(t * 1000).toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const day = t => new Date(t * 1000).toLocaleDateString(undefined, {weekday: "short", day: "numeric", month: "short", year: "numeric"});
+const dur = s => s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+const MITRE = id => "https://attack.mitre.org/techniques/" + id.replace(".", "/") + "/";
+
+// ---------- header ----------
+$("#sub").textContent = S.packets ? `${D.source} · ${day(S.start)}, ${time(S.start)} – ${time(S.end)}` : `${D.source} · no packets decoded`;
+const highs = D.alerts.filter(a => a.severity === "HIGH").length;
+[[num(S.packets), "packets"], [bytes(S.bytes), "of traffic"], [S.packets ? dur(S.end - S.start) : "–", "captured"],
+ [num(S.hosts.length), "hosts seen"], [num(D.alerts.length), `findings${highs ? ` (${highs} high)` : ""}`]]
+  .forEach(([v, l]) => { const t = el("div", "tile"); t.append(el("b", "", v), el("span", "", l)); $("#tiles").append(t); });
+if (S.skipped) $("#tlNote").textContent = `${num(S.skipped)} frames couldn't be decoded (unsupported link type or truncated).`;
+
+// ---------- findings ----------
+function renderAlerts(sev) {
+  const box = $("#alerts"); box.replaceChildren();
+  const list = D.alerts.filter(a => sev === "all" || a.severity === sev);
+  if (!list.length) { box.append(el("div", "empty", D.alerts.length ? "Nothing at this severity." : "No suspicious traffic found. ✓")); return; }
+  for (const a of list) {
+    const card = el("article", "alert " + a.severity), h = el("h3");
+    h.append(el("span", "sev", a.severity), el("span", "", a.title));
+    const meta = el("div", "meta", `${time(a.time)} · `), link = el("a", "", "MITRE " + a.mitre);
+    link.href = MITRE(a.mitre); link.target = "_blank"; link.rel = "noopener";
+    meta.append(link);
+    card.append(h, meta, el("p", "", a.detail));
+    if (a.evidence.length) card.append(el("pre", "ev", a.evidence.join("\n")));
+    box.append(card);
+  }
+}
+$("#sevFilter").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  $("#sevFilter").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  renderAlerts(b.dataset.s);
+});
+renderAlerts("all");
+
+// ---------- tooltip helper ----------
+function tip(box, html, x, y) {
+  const t = box.querySelector(".tip");
+  if (html == null) { t.style.display = "none"; return; }
+  t.replaceChildren(...html); t.style.display = "block";
+  const w = box.clientWidth, tw = t.offsetWidth;
+  t.style.left = Math.min(Math.max(x + 12, 0), w - tw) + "px"; t.style.top = (y + 12) + "px";
+}
+const tipRow = (color, label, value) => { const r = el("div", "row"); if (color) { const i = el("i"); i.style.background = color; r.append(i); } r.append(el("span", "", label + " "), el("strong", "", value)); return r; };
+const nice = m => { const p = 10 ** Math.floor(Math.log10(m || 1)); return [1, 2, 2.5, 5, 10].map(k => k * p).find(v => v >= m); };
+
+// ---------- traffic over time (single series: bytes per bucket) ----------
+(function timeline() {
+  const box = $("#timeline"), W = 1100, H = 240, L = 64, R = 12, T = 12, B = 28;
+  if (!S.timeline.length) { box.append(el("div", "empty", "No traffic.")); return; }
+  const peak = Math.max(...S.timeline.map(b => b[2])), unit = peak >= 1048576 ? 1048576 : peak >= 1024 ? 1024 : 1;
+  const max = nice(peak / unit) * unit, n = S.timeline.length; // round numbers in KB/MB, not raw bytes
+  const x = i => L + (W - L - R) * i / n, y = v => T + (H - T - B) * (1 - v / max), bw = (W - L - R) / n;
+  const s = svg("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Bytes per " + dur(S.bucket) + " over the capture"});
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4;
+    s.append(svg("line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)"}));
+    const t = svg("text", {x: L - 8, y: y(v) + 4, "text-anchor": "end", class: "axis"}); t.textContent = bytes(v).replace(".0 ", " "); s.append(t);
+  }
+  const step = Math.ceil(n / 8);
+  S.timeline.forEach((b, i) => {
+    const h = Math.max(H - B - y(b[2]), b[2] ? 1 : 0);
+    if (h) s.append(svg("rect", {x: x(i) + 1, y: H - B - h, width: Math.max(bw - 2, 1), height: h, rx: Math.min(2, bw / 4), fill: "var(--sent)"}));
+    if (i % step === 0) { const t = svg("text", {x: x(i) + bw / 2, y: H - 8, "text-anchor": "middle", class: "axis"}); t.textContent = time(b[0]).slice(0, 5); s.append(t); }
+  });
+  const hover = svg("rect", {x: 0, y: T, width: bw, height: H - T - B, fill: "rgba(25,25,25,.06)", visibility: "hidden"});
+  s.append(hover); box.prepend(s);
+  s.addEventListener("pointermove", e => {
+    const r = s.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, i = Math.floor((px - L) / bw);
+    if (i < 0 || i >= n) { hover.setAttribute("visibility", "hidden"); tip(box); return; }
+    const b = S.timeline[i];
+    hover.setAttribute("x", x(i)); hover.setAttribute("visibility", "visible");
+    tip(box, [el("div", "", `${time(b[0])} – ${time(b[0] + S.bucket)}`), tipRow("var(--sent)", "Data", bytes(b[2])), tipRow(null, "Packets", num(b[1]))],
+        e.clientX - r.left, e.clientY - r.top);
+  });
+  s.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); tip(box); });
+  if (!S.skipped) $("#tlNote").textContent = `Each bar is ${dur(S.bucket)}. Hover a bar for exact numbers.`;
+})();
+
+// ---------- horizontal bars ----------
+function hbars(box, rows, series, label, ariaLabel) {
+  const W = 540, rowH = 30, L = 150, R = 70, H = rows.length * rowH + 6;
+  if (!rows.length) { box.append(el("div", "empty", "Nothing to show.")); return; }
+  const max = Math.max(...rows.map(r => series.reduce((a, s) => a + s.value(r), 0))) || 1;
+  const s = svg("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": ariaLabel});
+  rows.forEach((r, i) => {
+    const yy = i * rowH + 4, t = svg("text", {x: L - 10, y: yy + 16, "text-anchor": "end", class: "lbl"});
+    t.textContent = label(r); s.append(t);
+    let x0 = L;
+    series.forEach((ser, k) => {
+      const w = (W - L - R) * ser.value(r) / max;
+      if (w > 0) s.append(svg("rect", {x: x0, y: yy + 3, width: Math.max(w - (k < series.length - 1 ? 2 : 0), 1), height: rowH - 12, rx: 3, fill: ser.color}));
+      x0 += w;
+    });
+    const v = svg("text", {x: x0 + 6, y: yy + 16, class: "val"}); v.textContent = series.total(r); s.append(v);
+    const hit = svg("rect", {x: 0, y: yy, width: W, height: rowH, fill: "transparent"});
+    hit.addEventListener("pointermove", e => { const b = box.getBoundingClientRect(); tip(box, [el("div", "", label(r)), ...series.map(ser => tipRow(ser.color, ser.name, ser.fmt(ser.value(r))))], e.clientX - b.left, e.clientY - b.top); });
+    hit.addEventListener("pointerleave", () => tip(box));
+    s.append(hit);
+  });
+  box.prepend(s);
+}
+const protoRows = S.protocols.slice(0, 10);
+if (S.protocols.length > 10) protoRows.push(S.protocols.slice(10).reduce((o, p) => ({name: `Other (${S.protocols.length - 10})`, packets: o.packets + p.packets, bytes: o.bytes + p.bytes}), {packets: 0, bytes: 0}));
+const protoSeries = [{name: "Packets", color: "var(--sent)", value: p => p.packets, fmt: num}];
+protoSeries.total = p => num(p.packets);
+hbars($("#protos"), protoRows, protoSeries, p => p.name + (p.cleartext ? " ⚠" : ""), "Packets per protocol");
+const talkSeries = [{name: "Sent", color: "var(--sent)", value: h => h.sent, fmt: bytes}, {name: "Received", color: "var(--recv)", value: h => h.recv, fmt: bytes}];
+talkSeries.total = h => bytes(h.sent + h.recv);
+hbars($("#talkers"), S.hosts.slice(0, 10), talkSeries, h => h.ip, "Data sent and received by the 10 busiest hosts");
+
+// ---------- tables ----------
+const td = (text, cls) => el("td", cls, text);
+const LIMIT = 200;
+function fill(tbody, countEl, rows, make, what) {
+  tbody.replaceChildren(...rows.slice(0, LIMIT).map(make));
+  if (!rows.length) { const tr = el("tr"), c = el("td", "empty", "No matches."); c.colSpan = 9; tr.append(c); tbody.append(tr); }
+  countEl.textContent = `${num(rows.length)} ${what}${rows.length > LIMIT ? `, showing the first ${LIMIT}` : ""}`;
+}
+const cleartext = new Set(S.protocols.filter(p => p.cleartext).map(p => p.name));
+function hostCell(ip) {
+  const c = td(ip, "mono");
+  const h = S.hosts.find(x => x.ip === ip);
+  if (h && !h.local) c.append(el("span", "tag", "internet"));
+  return c;
+}
+function renderTables(q) {
+  q = q.trim().toLowerCase();
+  const has = (...xs) => !q || xs.some(x => String(x).toLowerCase().includes(q));
+  fill($("#convs"), $("#convCount"), S.conversations.filter(c => has(c.a, c.b, ...c.protos)), c => {
+    const tr = el("tr"), p = td("");
+    c.protos.forEach((n, i) => { p.append((i ? ", " : "") + n); if (cleartext.has(n)) p.append(el("span", "tag warn", "cleartext")); });
+    tr.append(hostCell(c.a), hostCell(c.b), p, td(num(c.packets), "n"), td(bytes(c.bytes), "n"), td(`${time(c.first)} – ${time(c.last)}`));
+    return tr;
+  }, "conversations");
+  fill($("#dns"), $("#dnsCount"), S.dns.filter(d => has(d.name, ...d.clients)), d => {
+    const tr = el("tr"); tr.append(td(d.name.length > 70 ? d.name.slice(0, 67) + "…" : d.name, "mono"), td(d.types.join(", ")), td(num(d.count), "n"), td(d.clients.join(", "), "mono")); return tr;
+  }, "domains");
+  fill($("#hosts"), $("#hostCount"), S.hosts.filter(h => has(h.ip, h.mac)), h => {
+    const tr = el("tr"); tr.append(hostCell(h.ip), td(h.mac || "–", "mono"), td(bytes(h.sent), "n"), td(bytes(h.recv), "n"), td(num(h.packets), "n"), td(num(h.peers), "n")); return tr;
+  }, "hosts");
+  $("#qNote").textContent = q ? "Filtering conversations, DNS and hosts" : "";
+}
+$("#q").addEventListener("input", e => renderTables(e.target.value));
+renderTables("");
+</script>
+</body>
+</html>
